@@ -69,6 +69,6 @@ jobs:
             git pull --rebase --autostash
             sleep 5
                     env:
-          TELEGRAM_BOT_TOKEN: ${{9237310200:AAEkScQWaG2cEekMSPwdShn5AbmU1EVd5Ng}}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{AAEkScQWaG2cEekMSPwdShn5AbmU1EVd5Ng}}
+          TELEGRAM_CHAT_ID: ${{ 9237310200 }}
           done
