@@ -35,7 +35,7 @@ jobs:
       - name: Проверить источники и отправить новое
         env:
           TELEGRAM_BOT_TOKEN: ${{ AAGbveYc48-qM1b1Eq6x1-JTJeSZ3oRKXLg }}
-          TELEGRAM_CHAT_ID: ${{ 9237310200 }}
+          TELEGRAM_CHAT_ID: ${{ 9237310200}}
           TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
           TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
         run: python notifier.py
@@ -74,6 +74,9 @@ jobs:
               echo "Не удалось выполнить git push после 3 попыток"
               exit 1
             fi
+            git pull --rebase --autostash
+            sleep 5
+          done
             git pull --rebase --autostash
             sleep 5
           done
