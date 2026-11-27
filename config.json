@@ -1,0 +1,16 @@
+{
+  "telegram": { "chat_id": "" },
+  "settings": {
+    "interval_minutes": 10,
+    "max_messages_per_run": 20,
+    "first_run_silent": true,
+    "max_age_days": 7,
+    "request_timeout": 20,
+    "notify_stream_end": true
+  },
+  "youtube": [],
+  "twitch": [
+    { "name": "Nix", "login": "nix" }
+  ],
+  "rss": []
+}
