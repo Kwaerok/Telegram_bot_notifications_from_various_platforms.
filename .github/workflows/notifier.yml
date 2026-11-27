@@ -39,9 +39,7 @@ jobs:
           TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
           TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
         run: python notifier.py
-                env:
-          TELEGRAM_BOT_TOKEN: "AAEkScQWaG2cEekMSPwdShn5AbmU1EVd5Ng"
-          TELEGRAM_CHAT_ID: "9237310200
+
       - name: Сохранить seen.json
         run: |
           changed=0
@@ -49,6 +47,7 @@ jobs:
             git add seen.json config.json
             changed=1
           fi
+
           last=$(git log -1 --format=%ct -- .keepalive 2>/dev/null | head -1)
           last=${last:-0}
           now=$(date +%s)
@@ -57,18 +56,24 @@ jobs:
             git add .keepalive
             changed=1
           fi
+
           if [ "$changed" = "0" ]; then
             echo "Изменений нет — коммит не нужен"
             exit 0
           fi
+
           git config user.name "notifier-bot"
           git config user.email "actions@users.noreply.github.com"
           git commit -m "chore: update notification state"
+
           for attempt in 1 2 3; do
-            if git push; then break; fi
+            if git push; then
+              break
+            fi
+            if [ "$attempt" = "3" ]; then
+              echo "Не удалось выполнить git push после 3 попыток"
+              exit 1
+            fi
             git pull --rebase --autostash
             sleep 5
-                    env:
-          TELEGRAM_BOT_TOKEN: ${{AAEkScQWaG2cEekMSPwdShn5AbmU1EVd5Ng}}
-          TELEGRAM_CHAT_ID: ${{ 9237310200 }}
           done
