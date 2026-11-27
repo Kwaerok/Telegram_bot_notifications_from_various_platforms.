@@ -66,4 +66,7 @@ jobs:
             if git push; then break; fi
             git pull --rebase --autostash
             sleep 5
+                    env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           done
