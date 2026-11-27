@@ -34,8 +34,8 @@ jobs:
 
       - name: Проверить источники и отправить новое
         env:
-          TELEGRAM_BOT_TOKEN: ${{ 9237310200 }}
-          TELEGRAM_CHAT_ID: ${{ AAHfIUWX9zD7GYdmvVwSXRDS6lOxQpRSStE }}
+          TELEGRAM_BOT_TOKEN: ${{ AAHfIUWX9zD7GYdmvVwSXRDS6lOxQpRSStE }}
+          TELEGRAM_CHAT_ID: ${{ 9237310200 }}
           TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
           TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
         run: python notifier.py
