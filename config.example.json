@@ -1,0 +1,31 @@
+{
+  "telegram": {
+    "chat_id": ""
+  },
+  "settings": {
+    "interval_minutes": 10,
+    "max_messages_per_run": 20,
+    "first_run_silent": true,
+    "max_age_days": 7,
+    "request_timeout": 20,
+    "notify_stream_end": true
+  },
+  "youtube": [
+    {
+      "name": "Название канала",
+      "channel_id": "UCxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  ],
+  "twitch": [
+    {
+      "name": "Ник стримера",
+      "login": "nickname"
+    }
+  ],
+  "rss": [
+    {
+      "name": "Название сайта",
+      "url": "https://example.com/rss.xml"
+    }
+  ]
+}

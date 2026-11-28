@@ -22,10 +22,14 @@ from typing import Any
 try:
     import feedparser
     import requests
-except ImportError as exc:
-    print(f"Не хватает библиотеки: {exc.name}")
-    print("Установи зависимости командой:  pip install -r requirements.txt")
-    raise SystemExit(2)
+except ImportError as exc:  # проверяется в main(), чтобы модуль импортировался в тестах
+    feedparser = None  # type: ignore[assignment]
+    requests = None  # type: ignore[assignment]
+    MISSING_DEPENDENCY = str(exc.name or exc)
+else:
+    MISSING_DEPENDENCY = ""
+
+__version__ = "1.1.0"
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG_PATH = BASE_DIR / "config.json"
@@ -93,11 +97,28 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 
 log = logging.getLogger("notifier")
 
+# В GitHub Actions сообщения вида "::warning::текст" попадают в интерфейс как аннотации.
+IN_GITHUB_ACTIONS = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
+BOT_TOKEN_RE = re.compile(r"^\d{5,}:[A-Za-z0-9_-]{30,}$")
+CHAT_ID_RE = re.compile(r"^-?\d{1,20}$")
+
 class ConfigError(RuntimeError):
     pass
 
 class SourceError(RuntimeError):
     pass
+
+def gha_notice(level: str, message: str) -> None:
+    """Печатает аннотацию GitHub Actions (::warning:: / ::error::), если мы в CI."""
+    if not IN_GITHUB_ACTIONS:
+        return
+    escaped = (
+        str(message)
+        .replace("%", "%25")
+        .replace("\r", "%0D")
+        .replace("\n", "%0A")
+    )
+    print(f"::{level}::{escaped}", flush=True)
 
 def setup_logging(verbose: bool = False) -> None:
     logging.basicConfig(
@@ -604,6 +625,12 @@ class Telegram:
         except requests.RequestException as exc:
             log.debug("Telegram getUpdates: %s", exc)
             return []
+        if response.status_code == 409:
+            log.warning(
+                "Telegram getUpdates: HTTP 409 — у бота включён webhook, команды не придут. "
+                "Убери его: https://api.telegram.org/bot<ТОКЕН>/deleteWebhook"
+            )
+            return []
         if response.status_code != 200:
             log.warning("Telegram getUpdates: HTTP %s %s", response.status_code, response.text[:200])
             return []
@@ -1032,9 +1059,12 @@ def run_once(config: dict[str, Any], seen: SeenStore, telegram: Telegram, dry_ru
         client_id = os.environ.get("TWITCH_CLIENT_ID", "").strip()
         client_secret = os.environ.get("TWITCH_CLIENT_SECRET", "").strip()
         if not client_id or not client_secret:
-            message = "не заданы TWITCH_CLIENT_ID и TWITCH_CLIENT_SECRET в .env"
+            message = (
+                f"пропускаю {len(twitch_sources)} источник(ов): "
+                "не заданы TWITCH_CLIENT_ID и TWITCH_CLIENT_SECRET"
+            )
             log.warning("[Twitch] %s", message)
-            errors.append(f"Twitch: {message}")
+            gha_notice("warning", "Twitch пропущен: " + message)
         else:
             logins = [normalize_login(source.get("login")) for source in twitch_sources]
             try:
@@ -1061,11 +1091,14 @@ def run_once(config: dict[str, Any], seen: SeenStore, telegram: Telegram, dry_ru
             errors.append(f"Telegram: не удалось отправить «{item.get('title', '')[:60]}»")
 
     if sent:
-        log.info("Отправлено сообщений: %d", sent)
+        log.info(
+            "%s сообщений: %d", "Показано (dry-run)" if dry_run else "Отправлено", sent
+        )
     if errors:
         log.warning("Проблем за запуск: %d", len(errors))
         for error in errors:
             log.warning("  • %s", error)
+            gha_notice("warning", error)
     log.info(
         "Проверка завершена: источников %d, отправлено сообщений %d, ошибок %d",
         checked,
@@ -1074,10 +1107,13 @@ def run_once(config: dict[str, Any], seen: SeenStore, telegram: Telegram, dry_ru
     )
 
     if checked and ok_sources == 0:
-        log.error("Ни один источник не удалось проверить — проверь интернет и config.json")
-        return 1
+        # Отдельные источники могут отваливаться (сеть, 404, смена формата ленты).
+        # Это повод для предупреждения, а не для красного прогона Actions.
+        log.error("Ни один источник не удалось проверить — проверь config.json и доступ к сети")
+        gha_notice("warning", "Ни один источник не удалось проверить — смотри лог выше")
     if outbox and sent == 0:
         log.error("Ни одно сообщение не удалось отправить в Telegram")
+        gha_notice("error", "Не удалось отправить ни одного сообщения в Telegram")
         return 1
     return 0
 
@@ -1089,21 +1125,105 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--loop", action="store_true", help="работать постоянно (проверка каждые N минут)")
     parser.add_argument("--dry-run", action="store_true", help="показать сообщения, ничего не отправляя")
     parser.add_argument("--test-telegram", action="store_true", help="отправить тестовое сообщение")
+    parser.add_argument(
+        "--self-check",
+        action="store_true",
+        help="проверить config.json и переменные окружения (без обращения к сети)",
+    )
     parser.add_argument("--verbose", action="store_true", help="подробный лог")
+    parser.add_argument("--version", action="version", version=f"notifier {__version__}")
     return parser.parse_args(argv)
 
-def build_telegram(config: dict[str, Any], dry_run: bool) -> Telegram | None:
+def telegram_credentials(config: dict[str, Any]) -> tuple[str, str]:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = str(config["telegram"].get("chat_id") or os.environ.get("TELEGRAM_CHAT_ID", "")).strip()
+    chat_id = str(
+        config["telegram"].get("chat_id") or os.environ.get("TELEGRAM_CHAT_ID", "")
+    ).strip()
+    return token, chat_id
+
+def build_telegram(config: dict[str, Any], dry_run: bool) -> Telegram | None:
+    token, chat_id = telegram_credentials(config)
+    if token and not BOT_TOKEN_RE.match(token):
+        raise ConfigError(
+            "TELEGRAM_BOT_TOKEN не похож на токен бота (ожидается вид «123456789:AA...»). "
+            "Возьми актуальный токен у @BotFather и положи его в секрет репозитория "
+            "(или в .env) — без кавычек и пробелов."
+        )
     if dry_run:
         return Telegram(token or "DRY-RUN", chat_id or "0", dry_run=True)
     if not token or not chat_id:
         return None
     return Telegram(token, chat_id, dry_run=False)
 
+def self_check(config: dict[str, Any]) -> int:
+    """Проверяет настройки без сети: её вызывает шаг «Проверить настройки» в Actions."""
+    settings = config["settings"]
+    counts = {name: len(config.get(name) or []) for name in ("youtube", "twitch", "rss")}
+    total = sum(counts.values())
+
+    token, chat_id = telegram_credentials(config)
+    twitch_id = os.environ.get("TWITCH_CLIENT_ID", "").strip()
+    twitch_secret = os.environ.get("TWITCH_CLIENT_SECRET", "").strip()
+
+    problems: list[str] = []
+    warnings: list[str] = []
+
+    if not token:
+        problems.append("нет TELEGRAM_BOT_TOKEN (секрет репозитория или строка в .env)")
+    elif not BOT_TOKEN_RE.match(token):
+        problems.append("TELEGRAM_BOT_TOKEN не похож на токен бота — проверь значение секрета")
+    if not chat_id:
+        problems.append("нет TELEGRAM_CHAT_ID (секрет репозитория или telegram.chat_id в config.json)")
+    elif not CHAT_ID_RE.match(chat_id):
+        problems.append("TELEGRAM_CHAT_ID должен быть числом, например 123456789 или -1001234567890")
+    if total == 0:
+        problems.append("в config.json нет ни одного источника (youtube / twitch / rss)")
+    if counts["twitch"] and not (twitch_id and twitch_secret):
+        warnings.append(
+            f"для {counts['twitch']} Twitch-источник(ов) не заданы TWITCH_CLIENT_ID / "
+            "TWITCH_CLIENT_SECRET — они будут пропущены"
+        )
+
+    log.info(
+        "Источники: YouTube %d, Twitch %d, RSS %d; интервал %d мин; лимит %d сообщений; "
+        "первый запуск %s",
+        counts["youtube"],
+        counts["twitch"],
+        counts["rss"],
+        settings["interval_minutes"],
+        settings["max_messages_per_run"],
+        "молча" if settings["first_run_silent"] else "с уведомлениями",
+    )
+    for warning in warnings:
+        log.warning("%s", warning)
+        gha_notice("warning", warning)
+    for problem in problems:
+        log.error("%s", problem)
+        gha_notice("error", problem)
+
+    if problems:
+        log.error(
+            "Настройка неполная: исправь %d пункт(ов) выше. Инструкция — README.md, "
+            "раздел «Настройка секретов».",
+            len(problems),
+        )
+        return 2
+    log.info("Проверка настроек пройдена")
+    return 0
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     setup_logging(args.verbose)
+
+    if MISSING_DEPENDENCY:
+        message = (
+            f"Не хватает библиотеки: {MISSING_DEPENDENCY}. "
+            "Установи зависимости командой:  pip install -r requirements.txt"
+        )
+        log.error("%s", message)
+        gha_notice("error", message)
+        return 2
+
     load_dotenv(ENV_PATH)
     socket.setdefaulttimeout(30)
 
@@ -1112,14 +1232,26 @@ def main(argv: list[str] | None = None) -> int:
         config = load_config(config_path)
     except ConfigError as exc:
         log.error("%s", exc)
+        gha_notice("error", str(exc))
         return 2
 
-    telegram = build_telegram(config, args.dry_run)
+    if args.self_check:
+        return self_check(config)
+
+    try:
+        telegram = build_telegram(config, args.dry_run)
+    except ConfigError as exc:
+        log.error("%s", exc)
+        gha_notice("error", str(exc))
+        return 2
+
     if telegram is None:
-        log.error(
+        message = (
             "Не заданы TELEGRAM_BOT_TOKEN и/или TELEGRAM_CHAT_ID. "
             "Скопируй .env.example в .env и заполни значения (или задай переменные окружения)."
         )
+        log.error("%s", message)
+        gha_notice("error", message)
         return 2
 
     if args.test_telegram:
