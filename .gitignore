@@ -1,8 +1,0 @@
-.env
-__pycache__/
-*.pyc
-.venv/
-venv/
-*.log
-seen.json.tmp
-seen.json.broken
