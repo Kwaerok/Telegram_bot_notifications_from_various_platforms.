@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 10
 
     env:
-      TELEGRAM_BOT_TOKEN: ${{ 9272262849 }}
+      TELEGRAM_BOT_TOKEN: ${{ AAFtDLZOBbv5qAYDnZc9E1A5RiQ_41gpsr0 }}
       TELEGRAM_CHAT_ID: ${{ 1806288353 }}
       TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
       TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
